@@ -7,24 +7,28 @@ export default async function handler(req, res) {
     return res.status(200).end();
   }
 
-  // 1. ตรวจสอบ Secret Key
+  // ตรวจสอบ Secret Key
   const authHeader = req.headers['authorization'];
   const customHeader = req.headers['x-agent-key'];
   const providedKey = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : customHeader;
   const AGENT_SECRET = process.env.AGENT_SECRET_KEY || 'life-os-agent-secret-key-2026';
 
   if (providedKey !== AGENT_SECRET) {
-    return res.status(401).json({
-      error: 'Unauthorized',
-      message: 'รหัส x-agent-key ไม่ถูกต้อง'
-    });
+    return res.status(401).json({ error: 'Unauthorized', message: 'รหัส x-agent-key ไม่ถูกต้อง' });
   }
+
+  // ดึง Body อย่างปลอดภัย (ไม่ว่าส่งมาเป็น Object หรือ String)
+  let body = req.body;
+  if (typeof body === 'string') {
+    try { body = JSON.parse(body); } catch (e) { body = {}; }
+  }
+  body = body || {};
 
   const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://gqqebkrwyhlepwpwzbri.supabase.co';
   const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
   try {
-    // 2. GET: ดึงรายการโน้ต / ตรวจสอบงาน
+    // 1. GET: ดูโน้ต
     if (req.method === 'GET') {
       const resp = await fetch(`${supabaseUrl}/rest/v1/notes?select=*&order=created_at.desc&limit=20`, {
         headers: {
@@ -32,13 +36,14 @@ export default async function handler(req, res) {
           'Authorization': `Bearer ${supabaseKey}`
         }
       });
-      const data = await resp.json();
+      const text = await resp.text();
+      let data;
+      try { data = JSON.parse(text); } catch (e) { data = text; }
       return res.status(resp.status).json({ success: resp.ok, data });
     }
 
-    // 3. POST: บันทึกโน้ตใหม่
+    // 2. POST: บันทึกโน้ต
     if (req.method === 'POST') {
-      const body = req.body || {};
       const newNote = {
         title: body.title || body.content || 'โน้ตจาก OpenBot',
         content: body.content || body.title || '',
@@ -58,8 +63,15 @@ export default async function handler(req, res) {
         body: JSON.stringify([newNote])
       });
 
-      const data = await resp.json();
-      return res.status(resp.status).json({ success: resp.ok, result: data });
+      const text = await resp.text();
+      let result;
+      try { result = JSON.parse(text); } catch (e) { result = text; }
+
+      return res.status(resp.status).json({
+        success: resp.ok,
+        supabase_status: resp.status,
+        result: result
+      });
     }
 
     return res.status(405).json({ error: 'Method Not Allowed' });
