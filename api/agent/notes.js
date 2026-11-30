@@ -17,7 +17,7 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Unauthorized', message: 'รหัส x-agent-key ไม่ถูกต้อง' });
   }
 
-  // ดึง Body อย่างปลอดภัย (ไม่ว่าส่งมาเป็น Object หรือ String)
+  // รองรับ Body ทุกรูปแบบ
   let body = req.body;
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch (e) { body = {}; }
@@ -25,6 +25,7 @@ export default async function handler(req, res) {
   body = body || {};
 
   const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://gqqebkrwyhlepwpwzbri.supabase.co';
+  // ดึงคีย์ Supabase จาก Environment หรือ Fallback
   const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
   try {
@@ -44,12 +45,12 @@ export default async function handler(req, res) {
 
     // 2. POST: บันทึกโน้ต
     if (req.method === 'POST') {
+      const title = body.title || body.content || 'โน้ตจาก OpenBot';
+      const content = body.content || body.title || '';
+
       const newNote = {
-        title: body.title || body.content || 'โน้ตจาก OpenBot',
-        content: body.content || body.title || '',
-        category: body.category || 'โน้ต',
-        priority: body.priority || 'ปานกลาง',
-        status: body.status || 'ยังไม่ทำ'
+        title: String(title),
+        content: String(content)
       };
 
       const resp = await fetch(`${supabaseUrl}/rest/v1/notes`, {
@@ -60,17 +61,25 @@ export default async function handler(req, res) {
           'Content-Type': 'application/json',
           'Prefer': 'return=representation'
         },
-        body: JSON.stringify([newNote])
+        body: JSON.stringify(newNote)
       });
 
       const text = await resp.text();
       let result;
       try { result = JSON.parse(text); } catch (e) { result = text; }
 
-      return res.status(resp.status).json({
-        success: resp.ok,
-        supabase_status: resp.status,
-        result: result
+      if (!resp.ok) {
+        return res.status(resp.status).json({
+          success: false,
+          supabase_status: resp.status,
+          error_detail: result
+        });
+      }
+
+      return res.status(201).json({
+        success: true,
+        message: 'บันทึกสำเร็จ',
+        data: result
       });
     }
 
