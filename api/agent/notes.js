@@ -1,11 +1,3 @@
-const { createClient } = require('@supabase/supabase-js');
-
-const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://gqqebkrwyhlepwpwzbri.supabase.co';
-const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const supabase = createClient(supabaseUrl, supabaseKey);
-
-const AGENT_SECRET = process.env.AGENT_SECRET_KEY || 'life-os-agent-secret-key-2026';
-
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
@@ -15,28 +7,33 @@ module.exports = async function handler(req, res) {
     return res.status(200).end();
   }
 
+  // ตรวจสอบ Secret Key
   const authHeader = req.headers['authorization'];
   const customHeader = req.headers['x-agent-key'];
-  const providedKey = (authHeader ? authHeader.replace(/^Bearer\s+/i, '') : customHeader);
+  const providedKey = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : customHeader;
+  const AGENT_SECRET = process.env.AGENT_SECRET_KEY || 'life-os-agent-secret-key-2026';
 
   if (providedKey !== AGENT_SECRET) {
-    return res.status(401).json({
-      error: 'Unauthorized',
-      message: 'Invalid x-agent-key'
-    });
+    return res.status(401).json({ error: 'Unauthorized', message: 'Invalid x-agent-key' });
   }
 
+  const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://gqqebkrwyhlepwpwzbri.supabase.co';
+  const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+
   try {
-    // 1. GET: ดึงข้อมูล
+    // 1. GET: ดูรายการโน้ต
     if (req.method === 'GET') {
-      const { data, error } = await supabase.from('notes').select('*').limit(20);
-      if (error) {
-        return res.status(500).json({ error_step: 'supabase_get_error', details: error.message, hint: error.hint });
-      }
-      return res.status(200).json({ success: true, data });
+      const resp = await fetch(`${supabaseUrl}/rest/v1/notes?select=*&order=created_at.desc&limit=20`, {
+        headers: {
+          'apikey': supabaseKey,
+          'Authorization': `Bearer ${supabaseKey}`
+        }
+      });
+      const data = await resp.json();
+      return res.status(resp.status).json({ success: resp.ok, data });
     }
 
-    // 2. POST: บันทึกข้อมูล
+    // 2. POST: บันทึกโน้ตใหม่
     if (req.method === 'POST') {
       const body = req.body || {};
       const newNote = {
@@ -47,24 +44,23 @@ module.exports = async function handler(req, res) {
         status: body.status || 'ยังไม่ทำ'
       };
 
-      const { data, error } = await supabase.from('notes').insert([newNote]).select();
-      if (error) {
-        return res.status(500).json({
-          error_step: 'supabase_insert_failed',
-          details: error.message,
-          hint: error.hint,
-          code: error.code
-        });
-      }
+      const resp = await fetch(`${supabaseUrl}/rest/v1/notes`, {
+        method: 'POST',
+        headers: {
+          'apikey': supabaseKey,
+          'Authorization': `Bearer ${supabaseKey}`,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=representation'
+        },
+        body: JSON.stringify([newNote])
+      });
 
-      return res.status(201).json({ success: true, message: 'บันทึกสำเร็จ', data: data?.[0] });
+      const data = await resp.json();
+      return res.status(resp.status).json({ success: resp.ok, result: data });
     }
 
     return res.status(405).json({ error: 'Method Not Allowed' });
-  } catch (err) {
-    return res.status(500).json({
-      error_step: 'server_crash',
-      details: err.message || String(err)
-    });
+  } catch (error) {
+    return res.status(500).json({ error: 'Server Exception', message: error.message });
   }
 };
